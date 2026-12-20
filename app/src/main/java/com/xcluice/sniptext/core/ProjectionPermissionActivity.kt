@@ -5,29 +5,32 @@ import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 
-class ProjectionPermissionActivity : ComponentActivity() {
-    private val launcher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            val serviceIntent = Intent(this, SnipProjectionService::class.java).apply {
-                action = SnipProjectionService.ACTION_START_AND_CAPTURE
-                putExtra(SnipProjectionService.EXTRA_RESULT_CODE, result.resultCode)
-                putExtra(SnipProjectionService.EXTRA_DATA, result.data)
-            }
-            ContextCompat.startForegroundService(this, serviceIntent)
-        }
-        finish()
-        overridePendingTransition(0, 0)
-    }
-
+class ProjectionPermissionActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        launcher.launch(mgr.createScreenCaptureIntent())
+        @Suppress("DEPRECATION")
+        startActivityForResult(mgr.createScreenCaptureIntent(), REQ_PROJECTION)
+    }
+
+    @Deprecated("Using native Activity result to avoid AndroidX overhead")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PROJECTION && resultCode == RESULT_OK && data != null) {
+            val serviceIntent = Intent(this, SnipProjectionService::class.java).apply {
+                action = SnipProjectionService.ACTION_START_AND_CAPTURE
+                putExtra(SnipProjectionService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(SnipProjectionService.EXTRA_DATA, data)
+            }
+            startForegroundService(serviceIntent)
+        }
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+    }
+
+    companion object {
+        private const val REQ_PROJECTION = 4101
     }
 }

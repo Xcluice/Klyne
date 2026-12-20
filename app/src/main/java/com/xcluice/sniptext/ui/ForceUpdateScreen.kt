@@ -1,196 +1,220 @@
 package com.xcluice.sniptext.ui
 
+import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
 import com.xcluice.sniptext.BuildConfig
 import com.xcluice.sniptext.core.ForceUpdater
 import com.xcluice.sniptext.core.ReleaseInfo
-import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-@Composable
-fun ForceUpdateScreen(release: ReleaseInfo) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var downloading by remember { mutableStateOf(false) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
+object ForceUpdateViewBuilder {
+    fun build(context: Context, release: ReleaseInfo): View {
+        fun dp(v: Int): Int = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), context.resources.displayMetrics
+        ).roundToInt()
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SnipColors.Bg)
-            .padding(20.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        AnimatedVisibility(
-            visible = true,
-            enter = fadeIn() + slideInVertically { it / 8 }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = "Update Required",
-                    color = SnipColors.TextPrimary,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Version ${release.versionName} is available (installed: ${BuildConfig.VERSION_NAME}).",
-                    color = SnipColors.TextSecondary,
-                    fontSize = 14.sp
-                )
+        fun cardBg(fill: String, stroke: String, radius: Int = 18) = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radius).toFloat()
+            setColor(Color.parseColor(fill))
+            setStroke(dp(1), Color.parseColor(stroke))
+        }
 
-                Surface(
-                    color = SnipColors.Surface,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, SnipColors.Border),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "What's new",
-                            color = SnipColors.TextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        release.whatsNew.forEach { bullet ->
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(top = 7.dp)
-                                        .size(5.dp)
-                                        .background(SnipColors.Accent, RoundedCornerShape(50))
-                                )
-                                Text(
-                                    text = bullet,
-                                    color = SnipColors.Accent,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 19.sp
-                                )
-                            }
-                        }
-                    }
+        fun attachSpring(v: View) {
+            v.setOnTouchListener { view, ev ->
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        view.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
                 }
-
-                if (downloading) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp),
-                            color = SnipColors.TextPrimary,
-                            trackColor = SnipColors.SurfaceElevated
-                        )
-                        Text(
-                            text = "Downloading update… ${(progress * 100).toInt()}%",
-                            color = SnipColors.TextSecondary,
-                            fontSize = 12.5.sp
-                        )
-                    }
-                }
-
-                errorMsg?.let { msg ->
-                    Text(text = msg, color = SnipColors.Accent, fontSize = 13.sp)
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-                Button(
-                    onClick = {
-                        if (downloading) return@Button
-                        downloading = true
-                        errorMsg = null
-                        scope.launch {
-                            val result = ForceUpdater.downloadAndInstall(
-                                context = context,
-                                apkUrl = release.apkUrl,
-                                onProgress = { progress = it }
-                            )
-                            downloading = false
-                            result.onFailure {
-                                errorMsg = "Download failed: ${it.message}"
-                            }
-                        }
-                    },
-                    enabled = !downloading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SnipColors.TextPrimary,
-                        contentColor = SnipColors.Bg
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                ) {
-                    Text(
-                        text = if (downloading) "Downloading…" else "Download & Install v${release.versionName}",
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(release.releasePageUrl))
-                        )
-                    },
-                    border = BorderStroke(1.dp, SnipColors.Border),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                ) {
-                    Text(text = "Open GitHub Release", color = SnipColors.TextSecondary)
-                }
+                false
             }
         }
+
+        val scroll = ScrollView(context).apply {
+            setBackgroundColor(Color.parseColor("#111214"))
+            isFillViewport = true
+        }
+
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(28), dp(20), dp(28))
+        }
+
+        val title = TextView(context).apply {
+            text = "Update Required"
+            setTextColor(Color.parseColor("#F4F5F7"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        container.addView(title)
+
+        val subtitle = TextView(context).apply {
+            text = "Version ${release.versionName} is available (installed: ${BuildConfig.VERSION_NAME})."
+            setTextColor(Color.parseColor("#9AA0A6"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, dp(6), 0, dp(18))
+        }
+        container.addView(subtitle)
+
+        val whatsNewCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = cardBg("#181A1F", "#2B2F38")
+        }
+
+        whatsNewCard.addView(TextView(context).apply {
+            text = "What's new"
+            setTextColor(Color.parseColor("#F4F5F7"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(0, 0, 0, dp(10))
+        })
+
+        release.whatsNew.forEach { bullet ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.TOP
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            val dot = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor("#CBD5E1"))
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(5), dp(5)).apply {
+                    topMargin = dp(7)
+                    marginEnd = dp(10)
+                }
+            }
+            val label = TextView(context).apply {
+                text = bullet
+                setTextColor(Color.parseColor("#CBD5E1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setLineSpacing(dp(3).toFloat(), 1f)
+            }
+            row.addView(dot)
+            row.addView(label)
+            whatsNewCard.addView(row)
+        }
+        container.addView(whatsNewCard)
+
+        val progressWrap = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(16), 0, 0)
+        }
+        val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = ColorStateList.valueOf(Color.parseColor("#F4F5F7"))
+            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#20232A"))
+        }
+        val progressLabel = TextView(context).apply {
+            text = "Downloading update..."
+            setTextColor(Color.parseColor("#9AA0A6"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(0, dp(6), 0, 0)
+        }
+        progressWrap.addView(progressBar)
+        progressWrap.addView(progressLabel)
+        container.addView(progressWrap)
+
+        val errorText = TextView(context).apply {
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            visibility = View.GONE
+            setPadding(0, dp(12), 0, 0)
+        }
+        container.addView(errorText)
+
+        var downloading = false
+        val downloadBtn = TextView(context).apply {
+            text = "Download & Install v${release.versionName}"
+            setTextColor(Color.parseColor("#111214"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = cardBg("#F4F5F7", "#F4F5F7", 14)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(50)
+            ).apply { topMargin = dp(20) }
+            attachSpring(this)
+        }
+
+        downloadBtn.setOnClickListener {
+            if (downloading) return@setOnClickListener
+            downloading = true
+            downloadBtn.text = "Downloading..."
+            downloadBtn.alpha = 0.7f
+            errorText.visibility = View.GONE
+            progressWrap.visibility = View.VISIBLE
+            progressBar.isIndeterminate = false
+            progressBar.progress = 0
+
+            ForceUpdater.downloadAndInstall(
+                context = context,
+                apkUrl = release.apkUrl,
+                onProgress = { pct ->
+                    if (pct < 0) {
+                        progressBar.isIndeterminate = true
+                        progressLabel.text = "Downloading update..."
+                    } else {
+                        progressBar.isIndeterminate = false
+                        progressBar.progress = pct
+                        progressLabel.text = "Downloading update... $pct%"
+                    }
+                },
+                onDone = { err ->
+                    downloading = false
+                    downloadBtn.text = "Download & Install v${release.versionName}"
+                    downloadBtn.alpha = 1f
+                    if (err != null) {
+                        progressWrap.visibility = View.GONE
+                        errorText.text = err
+                        errorText.visibility = View.VISIBLE
+                    }
+                }
+            )
+        }
+        container.addView(downloadBtn)
+
+        val releaseBtn = TextView(context).apply {
+            text = "Open GitHub Release"
+            setTextColor(Color.parseColor("#9AA0A6"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            gravity = Gravity.CENTER
+            background = cardBg("#111214", "#2B2F38", 14)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46)
+            ).apply { topMargin = dp(10) }
+            attachSpring(this)
+            setOnClickListener {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.releasePageUrl)))
+            }
+        }
+        container.addView(releaseBtn)
+
+        container.alpha = 0f
+        container.translationY = dp(18).toFloat()
+        container.animate().alpha(1f).translationY(0f).setDuration(260)
+            .setInterpolator(DecelerateInterpolator()).start()
+
+        scroll.addView(container)
+        return scroll
     }
 }

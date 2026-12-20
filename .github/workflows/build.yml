@@ -47,9 +47,9 @@ jobs:
           name: SnipText v1.0.${{ github.run_number }}
           body: |
             SnipText v1.0.${{ github.run_number }}
-            - Double-Shake to Snip: shake twice anywhere (screen-on only, adjustable sensitivity 1-10)
-            - Also supports Vol Up + Vol Down combo and Quick Settings tile
-            - Offline on-device OCR with editable preview, one-tap copy, auto-copy, and line-break joining
-            - Hybrid capture engine (Android 11+ native screenshot & Android 8.0-10 MediaProjection)
+            - Quick Settings panel-only trigger: tapping Snip Text cleanly collapses the shade on Android 8–15 before capturing
+            - Removed Volume Combo, Double-Shake, Jetpack Compose, Material 3, AndroidX, and Coroutines for a drastically smaller APK
+            - Fixed Android 8–10 foreground service crash, Back button dismissal, keyboard overlap, OCR race conditions, and history saving
+            - Added one-tap Add Tile button on Android 13+ and unknown-sources install prompt in updater
           files: |
             SnipText-release.apk

@@ -21,8 +21,10 @@ import android.os.Vibrator
 import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
@@ -41,7 +43,7 @@ class SelectionOverlayManager(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val store = SettingsStore(context)
-    private var rootLayout: FrameLayout? = null
+    private var rootLayout: OverlayRootLayout? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var currentBitmap: Bitmap? = null
     private var canvasView: SelectionCanvasView? = null
@@ -49,6 +51,9 @@ class SelectionOverlayManager(
     private var adjustActionBar: LinearLayout? = null
     private var resultCardContainer: LinearLayout? = null
     private var toastPill: TextView? = null
+    private var ocrGeneration: Int = 0
+    private var topInsetPx: Int = 0
+    private var bottomInsetPx: Int = 0
 
     val isShowing: Boolean
         get() = rootLayout != null
@@ -58,7 +63,16 @@ class SelectionOverlayManager(
         val settings = store.loadSettings()
         currentBitmap = bitmap
 
-        val root = FrameLayout(context)
+        val root = OverlayRootLayout(context) {
+            if (resultCardContainer != null) {
+                hideResultCard()
+            } else {
+                dismiss()
+            }
+        }
+        root.isFocusable = true
+        root.isFocusableInTouchMode = true
+
         val selectionView = SelectionCanvasView(
             context = context,
             bitmap = bitmap,
@@ -93,7 +107,7 @@ class SelectionOverlayManager(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL
             ).apply {
-                topMargin = dp(44)
+                topMargin = dp(18)
             }
         )
 
@@ -107,7 +121,7 @@ class SelectionOverlayManager(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             ).apply {
-                bottomMargin = dp(40)
+                bottomMargin = dp(24)
             }
         )
 
@@ -128,19 +142,55 @@ class SelectionOverlayManager(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             ).apply {
-                bottomMargin = dp(48)
+                bottomMargin = dp(32)
             }
         )
+
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val topInset: Int
+            val bottomInset: Int
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                topInset = bars.top
+                bottomInset = bars.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                topInset = insets.systemWindowInsetTop
+                @Suppress("DEPRECATION")
+                bottomInset = insets.systemWindowInsetBottom
+            }
+            topInsetPx = topInset
+            bottomInsetPx = bottomInset
+            (topBar.layoutParams as? FrameLayout.LayoutParams)?.let {
+                it.topMargin = topInset + dp(12)
+                topBar.layoutParams = it
+            }
+            (adjBar.layoutParams as? FrameLayout.LayoutParams)?.let {
+                it.bottomMargin = bottomInset + dp(20)
+                adjBar.layoutParams = it
+            }
+            (pill.layoutParams as? FrameLayout.LayoutParams)?.let {
+                it.bottomMargin = bottomInset + dp(28)
+                pill.layoutParams = it
+            }
+            (resultCardContainer?.layoutParams as? FrameLayout.LayoutParams)?.let {
+                it.bottomMargin = bottomInset + dp(16)
+                resultCardContainer?.layoutParams = it
+            }
+            insets
+        }
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_FULLSCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                WindowManager.LayoutParams.FLAG_FULLSCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -150,10 +200,16 @@ class SelectionOverlayManager(
         rootLayout = root
         layoutParams = params
         windowManager.addView(root, params)
+        root.requestFocus()
         selectionView.animateIntro()
+        topBar.alpha = 0f
+        topBar.translationY = -dp(16).toFloat()
+        topBar.animate().alpha(1f).translationY(0f).setDuration(220)
+            .setInterpolator(DecelerateInterpolator()).start()
     }
 
     fun dismiss() {
+        ocrGeneration++
         handler.removeCallbacksAndMessages(null)
         rootLayout?.let { view ->
             try {
@@ -178,7 +234,7 @@ class SelectionOverlayManager(
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(12), dp(6), dp(8), dp(6))
             background = pillDrawable("#E614161A", "#33FFFFFF")
             elevation = dp(8).toFloat()
 
@@ -198,6 +254,7 @@ class SelectionOverlayManager(
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 setPadding(dp(12), dp(6), dp(12), dp(6))
                 background = pillDrawable("#262930", "#40FFFFFF")
+                attachPressSpring(this)
                 setOnClickListener {
                     val w = selectionView.width.toFloat()
                     val h = selectionView.height.toFloat()
@@ -210,11 +267,13 @@ class SelectionOverlayManager(
             }
             addView(fullBtn)
 
-            val closeBtn = TextView(context).apply {
-                text = "✕"
-                setTextColor(Color.parseColor("#E2E8F0"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setPadding(dp(12), dp(4), dp(6), dp(4))
+            val closeBtn = CloseIconView(context).apply {
+                val size = dp(30)
+                layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                    marginStart = dp(6)
+                }
+                contentDescription = "Close"
+                attachPressSpring(this)
                 setOnClickListener { dismiss() }
             }
             addView(closeBtn)
@@ -234,6 +293,7 @@ class SelectionOverlayManager(
                 setTextColor(Color.parseColor("#94A3B8"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setPadding(dp(14), dp(8), dp(14), dp(8))
+                attachPressSpring(this)
                 setOnClickListener {
                     canvasView?.clearSelection()
                     hideAdjustBar()
@@ -248,6 +308,7 @@ class SelectionOverlayManager(
                 typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
                 setPadding(dp(18), dp(8), dp(18), dp(8))
                 background = pillDrawable("#F4F5F7", "#F4F5F7")
+                attachPressSpring(this)
                 setOnClickListener {
                     canvasView?.currentSelection()?.let { rect ->
                         hideAdjustBar()
@@ -277,6 +338,7 @@ class SelectionOverlayManager(
         val bmp = currentBitmap ?: return
         val view = canvasView ?: return
         val settings = store.loadSettings()
+        val gen = ++ocrGeneration
 
         view.setScanning(true)
         OcrProcessor.recognizeRegion(
@@ -286,13 +348,14 @@ class SelectionOverlayManager(
             viewHeight = view.height,
             joinLines = settings.joinLineBreaks,
             onResult = { rawText, formattedText ->
+                if (gen != ocrGeneration || !isShowing) return@recognizeRegion
                 view.setScanning(false)
                 if (formattedText.isBlank()) {
                     showToastPill("No text found in selection")
                     return@recognizeRegion
                 }
-                store.addHistory(formattedText)
                 if (settings.autoCopy) {
+                    store.addHistory(formattedText)
                     OcrProcessor.copyToClipboard(context, formattedText)
                     vibrateLight(settings.hapticEnabled)
                     showToastPill("Copied • ${formattedText.length} chars", autoDismiss = true)
@@ -302,6 +365,7 @@ class SelectionOverlayManager(
                 }
             },
             onError = { err ->
+                if (gen != ocrGeneration || !isShowing) return@recognizeRegion
                 view.setScanning(false)
                 showToastPill(err)
             }
@@ -325,21 +389,12 @@ class SelectionOverlayManager(
                     pill.visibility = View.GONE
                 }.start()
             }
-        }, if (autoDismiss) 1350L else 1900L)
+        }, if (autoDismiss) 1250L else 1900L)
     }
 
     private fun showResultCard(rawText: String, initialFormatted: String, initialJoin: Boolean) {
         hideResultCard()
         val root = rootLayout ?: return
-
-        layoutParams?.let { params ->
-            params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_FULLSCREEN
-            try {
-                windowManager.updateViewLayout(root, params)
-            } catch (_: Exception) {
-            }
-        }
 
         var joinLines = initialJoin
         val card = LinearLayout(context).apply {
@@ -386,6 +441,7 @@ class SelectionOverlayManager(
                 if (joinLines) "#E2E8F0" else "#23262E",
                 "#3A404D"
             )
+            attachPressSpring(this)
             setOnClickListener {
                 joinLines = !joinLines
                 text = if (joinLines) "Join Lines: ON" else "Join Lines: OFF"
@@ -421,6 +477,7 @@ class SelectionOverlayManager(
             setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(12), dp(9), dp(12), dp(9))
+            attachPressSpring(this)
             setOnClickListener {
                 hideResultCard()
                 canvasView?.clearSelection()
@@ -435,8 +492,10 @@ class SelectionOverlayManager(
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setPadding(dp(14), dp(9), dp(14), dp(9))
             background = pillDrawable("#23262E", "#38FFFFFF")
+            attachPressSpring(this)
             setOnClickListener {
                 val txt = editText.text.toString()
+                store.addHistory(txt)
                 dismiss()
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
@@ -463,8 +522,10 @@ class SelectionOverlayManager(
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setPadding(dp(18), dp(9), dp(18), dp(9))
             background = pillDrawable("#F4F5F7", "#F4F5F7")
+            attachPressSpring(this)
             setOnClickListener {
                 val txt = editText.text.toString()
+                store.addHistory(txt)
                 OcrProcessor.copyToClipboard(context, txt)
                 vibrateLight(store.loadSettings().hapticEnabled)
                 hideResultCard()
@@ -484,7 +545,7 @@ class SelectionOverlayManager(
             ).apply {
                 leftMargin = dp(16)
                 rightMargin = dp(16)
-                bottomMargin = dp(24)
+                bottomMargin = bottomInsetPx + dp(16)
             }
         )
 
@@ -504,21 +565,24 @@ class SelectionOverlayManager(
             root.removeView(card)
         }
         resultCardContainer = null
-        layoutParams?.let { params ->
-            params.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_FULLSCREEN or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            try {
-                windowManager.updateViewLayout(root, params)
-            } catch (_: Exception) {
-            }
-        }
+        root.requestFocus()
     }
 
     private fun vibrateLight(enabled: Boolean) {
         if (!enabled) return
         val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
         vibrator.vibrate(VibrationEffect.createOneShot(22L, VibrationEffect.DEFAULT_AMPLITUDE))
+    }
+
+    private fun attachPressSpring(view: View) {
+        view.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(80).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }
+            false
+        }
     }
 
     private fun pillDrawable(fillHex: String, strokeHex: String): GradientDrawable {
@@ -545,6 +609,34 @@ class SelectionOverlayManager(
             value.toFloat(),
             context.resources.displayMetrics
         ).roundToInt()
+    }
+}
+
+private class OverlayRootLayout(
+    context: Context,
+    private val onBack: () -> Unit
+) : FrameLayout(context) {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+            onBack()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+}
+
+private class CloseIconView(context: Context) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#E2E8F0")
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * context.resources.displayMetrics.density
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val pad = width * 0.30f
+        canvas.drawLine(pad, pad, width - pad, height - pad, paint)
+        canvas.drawLine(width - pad, pad, pad, height - pad, paint)
     }
 }
 

@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">SnipText</string>
-    <string name="accessibility_service_label">SnipText Volume Trigger</string>
-    <string name="accessibility_service_description">Listens for simultaneous Volume Up + Volume Down presses to freeze the screen, let you select a region, and copy text offline.</string>
+    <string name="accessibility_service_label">SnipText Screen Capture</string>
+    <string name="accessibility_service_description">Freezes the screen when you tap the Snip Text Quick Settings tile so you can select and copy any text offline.</string>
     <string name="tile_label">Snip Text</string>
 </resources>

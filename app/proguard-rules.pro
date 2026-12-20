@@ -1,3 +1,4 @@
--keep class com.google.mlkit.** { *; }
+-repackageclasses ''
+-allowaccessmodification
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**

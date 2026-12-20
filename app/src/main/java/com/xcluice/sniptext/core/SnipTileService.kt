@@ -1,9 +1,8 @@
 package com.xcluice.sniptext.core
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -24,36 +23,33 @@ class SnipTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val service = SnipAccessibilityService.instance
-        if (service == null) {
-            Toast.makeText(this, "Enable SnipText Accessibility Service first", Toast.LENGTH_SHORT).show()
-            val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+        if (SnipAccessibilityService.instance == null) {
+            Toast.makeText(this, "Enable SnipText in Accessibility Settings first", Toast.LENGTH_SHORT).show()
+            val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startActivityAndCollapse(
-                    android.app.PendingIntent.getActivity(
-                        this,
-                        0,
-                        intent,
-                        android.app.PendingIntent.FLAG_IMMUTABLE
-                    )
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                startActivityAndCollapse(intent)
-            }
+            launchAndCollapse(settingsIntent, reqCode = 101)
             return
         }
 
-        try {
-            @Suppress("DEPRECATION")
-            sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
-        } catch (_: Exception) {
+        val triggerIntent = Intent(this, SnipTriggerActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         }
+        launchAndCollapse(triggerIntent, reqCode = 102)
+    }
 
-        Handler(Looper.getMainLooper()).postDelayed({
-            service.triggerCapture()
-        }, 380L)
+    private fun launchAndCollapse(intent: Intent, reqCode: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val pi = PendingIntent.getActivity(
+                this,
+                reqCode,
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            startActivityAndCollapse(pi)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
     }
 }

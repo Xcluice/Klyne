@@ -3,10 +3,10 @@ package com.xcluice.sniptext.core
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.content.FileProvider
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import com.xcluice.sniptext.BuildConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -24,9 +24,17 @@ data class ReleaseInfo(
 object ForceUpdater {
     private const val LATEST_API = "https://api.github.com/repos/Xcluice/Klyne/releases/latest"
     const val RELEASES_PAGE = "https://github.com/Xcluice/Klyne/releases/latest"
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    suspend fun checkForUpdate(): ReleaseInfo? = withContext(Dispatchers.IO) {
-        try {
+    fun checkForUpdate(onResult: (ReleaseInfo?) -> Unit) {
+        Thread {
+            val info = fetchLatestSync()
+            mainHandler.post { onResult(info) }
+        }.start()
+    }
+
+    private fun fetchLatestSync(): ReleaseInfo? {
+        return try {
             val conn = (URL(LATEST_API).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = 8000
@@ -34,13 +42,13 @@ object ForceUpdater {
                 setRequestProperty("Accept", "application/vnd.github+json")
                 setRequestProperty("User-Agent", "SnipText-Android")
             }
-            if (conn.responseCode != 200) return@withContext null
+            if (conn.responseCode != 200) return null
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
 
             val tag = json.optString("tag_name", "").removePrefix("v").trim()
             if (tag.isEmpty() || !isNewerVersion(tag, BuildConfig.VERSION_NAME)) {
-                return@withContext null
+                return null
             }
 
             val assets = json.optJSONArray("assets")
@@ -55,7 +63,7 @@ object ForceUpdater {
                     }
                 }
             }
-            if (apkUrl.isEmpty()) return@withContext null
+            if (apkUrl.isEmpty()) return null
 
             val rawNotes = json.optString("body", "")
             val parsedNotes = rawNotes
@@ -76,53 +84,75 @@ object ForceUpdater {
         }
     }
 
-    suspend fun downloadAndInstall(
+    fun downloadAndInstall(
         context: Context,
         apkUrl: String,
-        onProgress: (Float) -> Unit
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(updatesDir, "SnipText-update.apk")
-            if (outFile.exists()) outFile.delete()
-
-            val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = 15000
-                readTimeout = 30000
-                setRequestProperty("User-Agent", "SnipText-Android")
+        onProgress: (Int) -> Unit,
+        onDone: (String?) -> Unit
+    ) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val total = conn.contentLength.toFloat().coerceAtLeast(1f)
-            var downloaded = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(outFile).use { output ->
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read <= 0) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        onProgress((downloaded / total).coerceIn(0f, 1f))
+            context.startActivity(permIntent)
+            onDone("Allow \"Install unknown apps\" for SnipText, then tap Download again.")
+            return
+        }
+
+        Thread {
+            try {
+                val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+                val outFile = File(updatesDir, ApkFileProvider.APK_NAME)
+                if (outFile.exists()) outFile.delete()
+
+                val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 15000
+                    readTimeout = 30000
+                    setRequestProperty("User-Agent", "SnipText-Android")
+                }
+                val total = conn.contentLengthLong
+                if (total <= 0L) {
+                    mainHandler.post { onProgress(-1) }
+                }
+
+                var downloaded = 0L
+                var lastPct = -1
+                conn.inputStream.use { input ->
+                    FileOutputStream(outFile).use { output ->
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            if (total > 0L) {
+                                val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    mainHandler.post { onProgress(pct) }
+                                }
+                            }
+                        }
                     }
                 }
-            }
 
-            withContext(Dispatchers.Main) {
-                val uri: Uri = FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    outFile
-                )
-                val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                mainHandler.post {
+                    val uri = ApkFileProvider.uriFor(context.packageName)
+                    val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(installIntent)
+                    onDone(null)
                 }
-                context.startActivity(installIntent)
+            } catch (e: Exception) {
+                mainHandler.post { onDone("Download failed: ${e.message}") }
             }
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+        }.start()
     }
 
     private fun isNewerVersion(remote: String, local: String): Boolean {

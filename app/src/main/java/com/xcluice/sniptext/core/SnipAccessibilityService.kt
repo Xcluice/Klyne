@@ -1,35 +1,21 @@
 package com.xcluice.sniptext.core
 
 import android.accessibilityservice.AccessibilityService
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.os.Build
-import android.os.PowerManager
-import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.view.Display
-import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 
 class SnipAccessibilityService : AccessibilityService() {
 
     private var overlayManager: SelectionOverlayManager? = null
     private var store: SettingsStore? = null
-    private var shakeDetector: ShakeDetector? = null
-    private var screenReceiver: BroadcastReceiver? = null
-
-    private var volUpPressed = false
-    private var volDownPressed = false
-    private var volUpDownAt = 0L
-    private var volDownDownAt = 0L
-    private var comboActive = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -37,49 +23,6 @@ class SnipAccessibilityService : AccessibilityService() {
         store = SettingsStore(this)
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         overlayManager = SelectionOverlayManager(this, wm)
-
-        shakeDetector = ShakeDetector(this) {
-            onGestureTriggered()
-        }
-
-        screenReceiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context?, intent: Intent?) {
-                when (intent?.action) {
-                    Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> syncShakeListener()
-                    Intent.ACTION_SCREEN_OFF -> shakeDetector?.stop()
-                }
-            }
-        }
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(screenReceiver, filter, RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(screenReceiver, filter)
-        }
-
-        reloadSettings()
-    }
-
-    fun reloadSettings() {
-        val settings = store?.loadSettings() ?: return
-        shakeDetector?.sensitivity = settings.shakeSensitivity
-        syncShakeListener()
-    }
-
-    private fun syncShakeListener() {
-        val settings = store?.loadSettings() ?: return
-        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val screenOn = pm?.isInteractive ?: true
-        if (settings.shakeEnabled && screenOn) {
-            shakeDetector?.start()
-        } else {
-            shakeDetector?.stop()
-        }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -89,88 +32,23 @@ class SnipAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        shakeDetector?.stop()
-        screenReceiver?.let {
-            try {
-                unregisterReceiver(it)
-            } catch (_: Exception) {
-            }
-        }
-        screenReceiver = null
         overlayManager?.dismiss()
         if (instance === this) instance = null
         super.onDestroy()
     }
 
-    override fun onKeyEvent(event: KeyEvent): Boolean {
-        val settings = store?.loadSettings()
-        if (settings?.volumeComboEnabled == false) {
-            return super.onKeyEvent(event)
-        }
-
-        val keyCode = event.keyCode
-        if (keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
-            return super.onKeyEvent(event)
-        }
-
-        val chordWindow = (settings?.chordWindowMs ?: 220).toLong()
-        val now = SystemClock.uptimeMillis()
-
-        when (event.action) {
-            KeyEvent.ACTION_DOWN -> {
-                if (event.repeatCount > 0) {
-                    return comboActive
-                }
-                if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                    volUpPressed = true
-                    volUpDownAt = now
-                    if (volDownPressed && (now - volDownDownAt) <= chordWindow) {
-                        comboActive = true
-                        onGestureTriggered()
-                        return true
-                    }
-                } else {
-                    volDownPressed = true
-                    volDownDownAt = now
-                    if (volUpPressed && (now - volUpDownAt) <= chordWindow) {
-                        comboActive = true
-                        onGestureTriggered()
-                        return true
-                    }
-                }
-            }
-
-            KeyEvent.ACTION_UP -> {
-                if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-                    volUpPressed = false
-                } else {
-                    volDownPressed = false
-                }
-                if (comboActive) {
-                    if (!volUpPressed && !volDownPressed) {
-                        comboActive = false
-                    }
-                    return true
-                }
-            }
-        }
-        return super.onKeyEvent(event)
-    }
-
-    private fun onGestureTriggered() {
-        val haptic = store?.loadSettings()?.hapticEnabled ?: true
-        if (haptic) {
-            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            vibrator?.vibrate(VibrationEffect.createOneShot(28L, VibrationEffect.DEFAULT_AMPLITUDE))
-        }
+    fun triggerCapture() {
         if (overlayManager?.isShowing == true) {
             overlayManager?.dismiss()
             return
         }
-        triggerCapture()
-    }
 
-    fun triggerCapture() {
+        val haptic = store?.loadSettings()?.hapticEnabled ?: true
+        if (haptic) {
+            val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            vibrator?.vibrate(VibrationEffect.createOneShot(24L, VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             takeScreenshot(
                 Display.DEFAULT_DISPLAY,
@@ -216,7 +94,7 @@ class SnipAccessibilityService : AccessibilityService() {
             val intent = Intent(this, SnipProjectionService::class.java).apply {
                 action = SnipProjectionService.ACTION_CAPTURE_AGAIN
             }
-            ContextCompat.startForegroundService(this, intent)
+            startForegroundService(intent)
         } else {
             val permIntent = Intent(this, ProjectionPermissionActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import android.widget.Toast
 import com.xcluice.sniptext.MainActivity
 import com.xcluice.sniptext.R
 
@@ -31,7 +32,13 @@ class SnipProjectionService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        isRunning = true
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ensureForeground()
         when (intent?.action) {
             ACTION_STOP -> {
                 stopProjection()
@@ -39,7 +46,6 @@ class SnipProjectionService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START_AND_CAPTURE -> {
-                ensureForeground()
                 val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
                 @Suppress("DEPRECATION")
                 val data: Intent? = intent.getParcelableExtra(EXTRA_DATA)
@@ -47,21 +53,25 @@ class SnipProjectionService : Service() {
                     val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                     mediaProjection?.stop()
                     mediaProjection = mgr.getMediaProjection(resultCode, data)
-                    handler.postDelayed({ captureSingleFrame() }, 220L)
+                    handler.postDelayed({ captureSingleFrame() }, 240L)
+                } else {
+                    stopSelf()
                 }
             }
             ACTION_CAPTURE_AGAIN -> {
                 if (mediaProjection != null) {
                     handler.postDelayed({ captureSingleFrame() }, 80L)
                 } else {
+                    stopSelf()
                     val permIntent = Intent(this, ProjectionPermissionActivity::class.java).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     startActivity(permIntent)
                 }
             }
+            else -> stopSelf()
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun ensureForeground() {
@@ -90,7 +100,7 @@ class SnipProjectionService : Service() {
 
         val notification = Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("SnipText ready")
-            .setContentText("Press Vol Up + Vol Down anytime to grab text")
+            .setContentText("Tap the Snip Text Quick Settings tile anytime")
             .setSmallIcon(R.drawable.ic_tile_snip)
             .setContentIntent(openPending)
             .addAction(Notification.Action.Builder(null, "Stop", stopPending).build())
@@ -116,12 +126,23 @@ class SnipProjectionService : Service() {
 
         val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
         var virtualDisplay: VirtualDisplay? = null
-        var captured = false
+        var finished = false
+
+        val timeoutRunnable = Runnable {
+            if (!finished) {
+                finished = true
+                virtualDisplay?.release()
+                reader.close()
+                Toast.makeText(this, "Could not capture screen frame", Toast.LENGTH_SHORT).show()
+            }
+        }
+        handler.postDelayed(timeoutRunnable, 3000L)
 
         reader.setOnImageAvailableListener({ r ->
-            if (captured) return@setOnImageAvailableListener
+            if (finished) return@setOnImageAvailableListener
             val image = r.acquireLatestImage() ?: return@setOnImageAvailableListener
-            captured = true
+            finished = true
+            handler.removeCallbacks(timeoutRunnable)
             try {
                 val plane = image.planes[0]
                 val buffer = plane.buffer
@@ -144,7 +165,10 @@ class SnipProjectionService : Service() {
                 handler.post {
                     SnipAccessibilityService.instance?.showSelectionOverlay(finalBitmap)
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                handler.post {
+                    Toast.makeText(this, "Capture failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
             } finally {
                 image.close()
                 virtualDisplay?.release()
@@ -171,6 +195,7 @@ class SnipProjectionService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        handler.removeCallbacksAndMessages(null)
         stopProjection()
         super.onDestroy()
     }
@@ -186,10 +211,5 @@ class SnipProjectionService : Service() {
 
         @Volatile
         var isRunning: Boolean = false
-    }
-
-    override fun onCreate() {
-        super.onCreate()
-        isRunning = true
     }
 }
