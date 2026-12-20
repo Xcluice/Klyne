@@ -9,7 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "com.xcluice.sniptext"
-        minSdk = 26
+        minSdk = 29
         targetSdk = 34
         versionCode = (project.findProperty("appCode") as String?)?.toInt() ?: 1
         versionName = (project.findProperty("appVersion") as String?) ?: "1.0.0"

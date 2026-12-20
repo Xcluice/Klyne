@@ -47,9 +47,9 @@ jobs:
           name: SnipText v1.0.${{ github.run_number }}
           body: |
             SnipText v1.0.${{ github.run_number }}
-            - Quick Settings panel-only trigger: tapping Snip Text cleanly collapses the shade on Android 8–15 before capturing
-            - Removed Volume Combo, Double-Shake, Jetpack Compose, Material 3, AndroidX, and Coroutines for a drastically smaller APK
-            - Fixed Android 8–10 foreground service crash, Back button dismissal, keyboard overlap, OCR race conditions, and history saving
-            - Added one-tap Add Tile button on Android 13+ and unknown-sources install prompt in updater
+            - Raised minimum Android version to Android 10+ (minSdk 29)
+            - Kept the classic text selection overlay, corner-bracket drag handles, Full Screen snip, and Extracted Text editor identical to the original
+            - Quick Settings panel-only trigger that collapses the shade before capturing
+            - Ultra-lightweight pure native build (zero Compose/Material3/AndroidX/Coroutines)
           files: |
             SnipText-release.apk

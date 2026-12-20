@@ -52,7 +52,6 @@ class SelectionOverlayManager(
     private var resultCardContainer: LinearLayout? = null
     private var toastPill: TextView? = null
     private var ocrGeneration: Int = 0
-    private var topInsetPx: Int = 0
     private var bottomInsetPx: Int = 0
 
     val isShowing: Boolean
@@ -107,7 +106,7 @@ class SelectionOverlayManager(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.CENTER_HORIZONTAL
             ).apply {
-                topMargin = dp(18)
+                topMargin = dp(44)
             }
         )
 
@@ -121,7 +120,7 @@ class SelectionOverlayManager(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             ).apply {
-                bottomMargin = dp(24)
+                bottomMargin = dp(40)
             }
         )
 
@@ -142,7 +141,7 @@ class SelectionOverlayManager(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             ).apply {
-                bottomMargin = dp(32)
+                bottomMargin = dp(48)
             }
         )
 
@@ -161,22 +160,21 @@ class SelectionOverlayManager(
                 @Suppress("DEPRECATION")
                 bottomInset = insets.systemWindowInsetBottom
             }
-            topInsetPx = topInset
             bottomInsetPx = bottomInset
             (topBar.layoutParams as? FrameLayout.LayoutParams)?.let {
-                it.topMargin = topInset + dp(12)
+                it.topMargin = max(topInset + dp(12), dp(44))
                 topBar.layoutParams = it
             }
             (adjBar.layoutParams as? FrameLayout.LayoutParams)?.let {
-                it.bottomMargin = bottomInset + dp(20)
+                it.bottomMargin = max(bottomInset + dp(20), dp(40))
                 adjBar.layoutParams = it
             }
             (pill.layoutParams as? FrameLayout.LayoutParams)?.let {
-                it.bottomMargin = bottomInset + dp(28)
+                it.bottomMargin = max(bottomInset + dp(28), dp(48))
                 pill.layoutParams = it
             }
             (resultCardContainer?.layoutParams as? FrameLayout.LayoutParams)?.let {
-                it.bottomMargin = bottomInset + dp(16)
+                it.bottomMargin = max(bottomInset + dp(16), dp(24))
                 resultCardContainer?.layoutParams = it
             }
             insets
@@ -191,10 +189,8 @@ class SelectionOverlayManager(
             PixelFormat.TRANSLUCENT
         ).apply {
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
 
         rootLayout = root
@@ -389,7 +385,7 @@ class SelectionOverlayManager(
                     pill.visibility = View.GONE
                 }.start()
             }
-        }, if (autoDismiss) 1250L else 1900L)
+        }, if (autoDismiss) 1350L else 1900L)
     }
 
     private fun showResultCard(rawText: String, initialFormatted: String, initialJoin: Boolean) {
@@ -545,7 +541,7 @@ class SelectionOverlayManager(
             ).apply {
                 leftMargin = dp(16)
                 rightMargin = dp(16)
-                bottomMargin = bottomInsetPx + dp(16)
+                bottomMargin = max(bottomInsetPx + dp(16), dp(24))
             }
         )
 
